@@ -1,0 +1,118 @@
+@page "/login"
+@using MyBlazorApp.Services
+@using MyBlazorApp.Models
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Text.Json
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IMyLocalStorageService localStorage 
+
+<h3>เข้าสู่ระบบ</h3>
+
+<div class="form-container">
+    <EditForm Model="@loginModel" OnValidSubmit="HandleLogin">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <div class="form-group">
+            <label>Username:</label>
+            <InputText @bind-Value="loginModel.Username" class="form-control" />
+        </div>
+        <div class="form-group">
+            <label>รหัสผ่าน:</label>
+            <InputText @bind-Value="loginModel.Password" type="password" class="form-control" />
+        </div>
+
+        <button type="submit" class="btn btn-primary">เข้าสู่ระบบ</button>
+    </EditForm>
+
+    <p class="status-message">@message</p>
+</div>
+
+@code {
+    private LoginModel loginModel = new LoginModel();
+    private string message = string.Empty;
+    
+    protected override async Task OnInitializedAsync()
+    {
+       var hasPin = await localStorage.GetItemAsync<bool>("hasPinSet"); 
+        if (hasPin)
+        {
+            Navigation.NavigateTo("/pin-login");
+        }
+    }
+
+    private async Task HandleLogin()
+    {
+        try
+        {
+            Log($"Sending login request to: {Http.BaseAddress}api/auth/login");
+            Log($"User: {loginModel.Username}, Password: {loginModel.Password}");
+
+            var response = await Http.PostAsJsonAsync("api/auth/login", loginModel);
+            var content = await response.Content.ReadAsStringAsync();
+
+            Log($"StatusCode: {response.StatusCode}");
+            Log($"Response: {content}");
+
+            var authResponse = JsonSerializer.Deserialize<AuthResponse>(
+                content,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+            );
+
+            if (response.IsSuccessStatusCode && authResponse != null && authResponse.IsAuthSuccessful && !string.IsNullOrEmpty(authResponse.Token))
+            {
+                var refreshToken = authResponse.RefreshToken ?? string.Empty;
+                
+                // ขั้นตอนที่ 1: อัปเดตสถานะการล็อกอิน
+                await ((CustomAuthenticationStateProvider)AuthStateProvider).MarkUserAsAuthenticated(authResponse.Token ?? string.Empty, authResponse.RefreshToken ?? string.Empty);
+                await localStorage.SetItemAsync("username", authResponse.Username);
+                // ขั้นตอนที่ 2: แสดงข้อความสำเร็จและ Log
+                message = "Login success!";
+                Log($"Token: {authResponse.Token}");
+
+                // ขั้นตอนที่ 3: ตรวจสอบและนำทาง
+                if (authResponse.IsPinSet) 
+                {
+                    // ถ้ามี PIN แล้ว ให้นำทางไปที่หน้าหลัก
+                    Navigation.NavigateTo("/", forceLoad: true);
+                }
+                else
+                {
+                    // ถ้ายังไม่มี PIN ให้นำทางไปที่หน้าตั้งค่า PIN
+                    Navigation.NavigateTo("/set-pin"); 
+                }
+            }
+            else
+            {
+                message = authResponse?.ErrorMessage ?? "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง";
+                LogError($"Login failed: {message}");
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            message = $"เกิดข้อผิดพลาดในการเชื่อมต่อ: {ex.Message}";
+            LogError(ex.ToString());
+        }
+    }
+
+    private void Log(string msg)
+    {
+#if ANDROID
+        Android.Util.Log.Debug("MyBlazorApp", msg);
+#else
+        Console.WriteLine(msg);
+#endif
+    }
+
+    private void LogError(string msg)
+    {
+#if ANDROID
+        Android.Util.Log.Error("MyBlazorApp", msg);
+#else
+        Console.WriteLine(msg);
+#endif
+    }
+}

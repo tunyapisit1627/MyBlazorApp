@@ -1,0 +1,120 @@
+@page "/profile"
+@using MyBlazorApp.Models
+@using MyBlazorApp.Services
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IHttpClientFactory HttpClientFactory
+<h3>My Profile</h3>
+
+@if (profile == null && string.IsNullOrEmpty(error))
+{
+    <p>Loading...</p>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <p style="color:red">@error</p>
+}
+else
+{
+    <div class="card p-3">
+        <p><b>Username:</b> @profile.UserName</p>
+        <p><b>Email:</b> @profile.Email</p>
+        <p><b>คำนำหน้า:</b> @profile.Prefix</p>
+        <p><b>ชื่อ:</b> @profile.FirstName</p>
+        <p><b>สกุล:</b> @profile.LastName</p>
+        <p><b>เบอร์โทร:</b> @profile.PhoneNumber</p>
+    </div>
+    <div class="mt-3">
+        <button class="btn btn-primary" @onclick="NavigateToEditProfile">แก้ไขโปรไฟล์</button>
+        <button class="btn btn-danger" @onclick="HandleLogout">ออกจากระบบ</button>
+    </div>
+}
+
+@code {
+    private ProfileDto? profile;
+    private string? error;
+
+    private async Task LoadProfile()
+    {
+        try
+        {
+            var client = HttpClientFactory.CreateClient("Api");
+            profile = await client.GetFromJsonAsync<ProfileDto>("api/Profile");
+        }
+        catch (HttpRequestException ex)
+        {
+            error = $"HTTP Error: {ex.Message}";
+            LogError(error);
+        }
+        catch (Exception ex)
+        {
+            error = $"Error: {ex.Message}";
+            LogError(error);
+        }
+    }
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        if(user.Identity?.IsAuthenticated == true)
+        {
+            Log($"User is authenticated: {user.Identity.Name}");
+        try
+        {
+            Log("Calling API...");
+            // ใช้ Http.GetFromJsonAsync() โดยตรง
+            await LoadProfile();
+            Log(profile != null ? $"Profile loaded: {profile.UserName}" : "Profile is null");
+        }
+        catch (HttpRequestException ex)
+        {
+            error = $"HTTP Error: {ex.Message}";
+            LogError(error);
+        }
+        catch (Exception ex)
+        {
+            error = $"Error: {ex.Message}";
+            LogError(error);
+        }
+        }
+        else
+        {
+            Log("User is not authenticated, redirecting to login...");
+            Navigation.NavigateTo("/login");
+            return;
+        }
+    }
+    private void NavigateToEditProfile()
+    {
+        Navigation.NavigateTo("/profile/edit"); // กำหนดเส้นทางไปหน้าแก้ไขโปรไฟล์
+    }
+
+    private async Task HandleLogout()
+    {
+        // เรียกใช้เมธอด MarkUserAsLoggedOut() จาก AuthenticationStateProvider
+        var authStateProvider = (CustomAuthenticationStateProvider)AuthStateProvider;
+        await authStateProvider.MarkUserAsLoggedOut();
+
+        // เปลี่ยนเส้นทางไปยังหน้า Login
+        Navigation.NavigateTo("/login");
+    }
+
+    // ส่วนของ Log method เดิม
+    private void Log(string msg)
+    {
+#if ANDROID
+        Android.Util.Log.Debug("MyBlazorApp", msg);
+#else
+        Console.WriteLine(msg);
+#endif
+    }
+
+    private void LogError(string msg)
+    {
+#if ANDROID
+        Android.Util.Log.Error("MyBlazorApp", msg);
+#else
+        Console.WriteLine(msg);
+#endif
+    }
+}

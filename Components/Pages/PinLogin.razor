@@ -1,0 +1,140 @@
+@page "/pin-login"
+@using Microsoft.AspNetCore.Authorization
+@using MyBlazorApp.Models
+@using MyBlazorApp.Services
+@using System.Net.Http.Json
+@using System.Text.Json
+@inject NavigationManager Navigation
+@inject IMyLocalStorageService localStorage
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IHttpClientFactory HttpClientFactory
+<h3>ใส่รหัส PIN</h3>
+<p>ใส่รหัส PIN เพื่อเข้าสู่ระบบ</p>
+
+<div class="pin-container">
+    <div class="pin-display">
+        @for (int i = 0; i < 6; i++)
+        {
+            <span class="pin-dot @(i < displayPin.Length ? "filled" : "")"></span>
+        }
+    </div>
+    <div class="keypad">
+        <button @onclick="() => AppendDigit('1')">1</button>
+        <button @onclick="() => AppendDigit('2')">2</button>
+        <button @onclick="() => AppendDigit('3')">3</button>
+        <button @onclick="() => AppendDigit('4')">4</button>
+        <button @onclick="() => AppendDigit('5')">5</button>
+        <button @onclick="() => AppendDigit('6')">6</button>
+        <button @onclick="() => AppendDigit('7')">7</button>
+        <button @onclick="() => AppendDigit('8')">8</button>
+        <button @onclick="() => AppendDigit('9')">9</button>
+        <span class="placeholder"></span>
+        <button @onclick="() => AppendDigit('0')">0</button>
+        <button @onclick="Backspace">X</button>
+    </div>
+</div>
+<button class="btn btn-secondary mt-5" @onclick="NavigateToLogin">
+    เปลี่ยนบัญชี
+</button>
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger mt-2">@errorMessage</div>
+}
+@code {
+    private string displayPin = string.Empty;
+    private string errorMessage = string.Empty;
+    private string username = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        username = await localStorage.GetItemAsync<string>("username") ?? string.Empty;
+    }
+
+    private void AppendDigit(char digit)
+    {
+        if (displayPin.Length < 6)
+        {
+            displayPin += digit;
+        }
+        if (displayPin.Length == 6)
+        {
+            HandlePinLogin();
+        }
+    }
+
+    private void Backspace()
+    {
+        if (displayPin.Length > 0)
+        {
+            displayPin = displayPin.Substring(0, displayPin.Length - 1);
+        }
+    }
+
+    private async Task HandlePinLogin()
+    {
+        try
+        {
+            var request = new PinLoginRequestDto { Username = username, Pin = displayPin };
+            LogError($"Sending PIN login request for user: {username} with PIN: {displayPin}");
+
+            // Correct: Use the client from the factory
+            var client = HttpClientFactory.CreateClient("Api");
+            var response = await client.PostAsJsonAsync("api/Auth/pin-login", request);
+            var rawResponse = await response.Content.ReadAsStringAsync();
+            Log($"Received response with status code: {response.StatusCode}. Content: {rawResponse}");
+
+            if (response.IsSuccessStatusCode)
+            {
+                var authResponse = await response.Content.ReadFromJsonAsync<AuthResponse>();
+
+                if (authResponse != null && authResponse.IsAuthSuccessful)
+                {
+                    var customAuthStateProvider = (CustomAuthenticationStateProvider)AuthStateProvider;
+                    await customAuthStateProvider.MarkUserAsAuthenticated(authResponse.Token, authResponse.RefreshToken);
+                    errorMessage = string.Empty;
+                    Navigation.NavigateTo("/", forceLoad: true);
+                }
+            }
+            else
+            {
+                // ... Error handling logic ...
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"เกิดข้อผิดพลาด: {ex.Message}";
+            displayPin = string.Empty;
+            LogError($"error: {errorMessage}. Full exception: {ex}");
+        }
+    }
+
+    private async Task NavigateToLogin()
+    {
+        await localStorage.RemoveItemAsync("authToken");
+        await localStorage.RemoveItemAsync("refreshToken");
+        await localStorage.RemoveItemAsync("username");
+        await localStorage.RemoveItemAsync("hasPinSet");
+        var customAuthStateProvider = (CustomAuthenticationStateProvider)AuthStateProvider;
+        await customAuthStateProvider.MarkUserAsLoggedOut();
+        Navigation.NavigateTo("/login");
+    }
+
+    private void Log(string msg)
+    {
+#if ANDROID
+        Android.Util.Log.Debug("MyBlazorApp", msg);
+#else
+        Console.WriteLine(msg);
+#endif
+    }
+
+    private void LogError(string msg)
+    {
+#if ANDROID
+        Android.Util.Log.Error("MyBlazorApp", msg);
+#else
+        Console.WriteLine(msg);
+#endif
+    }
+}

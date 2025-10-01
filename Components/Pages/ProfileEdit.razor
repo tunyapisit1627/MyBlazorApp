@@ -1,0 +1,351 @@
+@page "/profile/edit"
+@using MyBlazorApp.Models
+@using MyBlazorApp.Services
+@inject IHttpClientFactory HttpClientFactory
+@inject LookupClientService LookupService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>แก้ไขโปรไฟล์</PageTitle>
+
+<h3>แก้ไขโปรไฟล์</h3>
+
+@if (profileModel == null)
+{
+    <p>กำลังโหลดข้อมูล...</p>
+}
+else
+{
+    <EditForm Model="@profileModel" OnValidSubmit="HandleUpdate">
+        <DataAnnotationsValidator />
+        <Forms.ValidationSummary />
+        <div class="profile-image-upload-section mb-4">
+            <label for="profile-image-input" class="profile-image-label">
+                @if (!string.IsNullOrEmpty(profileImageUrl))
+                {
+                    <img src="@profileImageUrl" alt="Profile" class="profile-avatar-editable" />
+                }
+                else
+                {
+                    <div class="profile-avatar-placeholder-editable">
+                        <i class="fas fa-user-circle"></i>
+                    </div>
+                }
+                <div class="upload-overlay">
+                    <i class="fas fa-camera"></i>
+                </div>
+                <InputFile id="profile-image-input" OnChange="@OnFileInputChange" hidden />
+            </label>
+        </div>
+
+        <div class="form-group">
+            <label>คำนำหน้า:</label>
+            <InputText @bind-Value="profileModel.Prefix" class="form-control" />
+            <ValidationMessage For="@(() => profileModel.Prefix)" />
+        </div>
+
+        <div class="form-group">
+            <label>ชื่อ:</label>
+            <InputText @bind-Value="profileModel.FirstName" class="form-control" />
+            <ValidationMessage For="@(() => profileModel.FirstName)" />
+        </div>
+
+        <div class="form-group">
+            <label>โรงเรียน:</label>
+            <InputSelect @bind-Value="profileModel.SchoolCode" class="form-control">
+                <option value="">-- เลือกโรงเรียน --</option>
+                @foreach (var school in schools)
+                {
+                    <option value="@school.S_Code">@school.S_Name</option>
+                }
+            </InputSelect>
+            <ValidationMessage For="@(() => profileModel.SchoolCode)" />
+        </div>
+
+        @if (profileModel.UserGroup == "manager")
+        {
+            <div class="form-group">
+                <label>ตำแหน่ง:</label>
+                <InputSelect @bind-Value="profileModel.ManagementType" class="form-control" @onchange="OnManagementTypeChanged">
+                    <option value="">-- เลือกตำแหน่ง --</option>
+                    <option value="ผู้บริหาร">ผู้บริหาร</option>
+                    <option value="หัวหน้าระดับ">หัวหน้าระดับ</option>
+                    <option value="ครูประจำชั้น">ครูประจำชั้น</option>
+                </InputSelect>
+                <ValidationMessage For="@(() => profileModel.ManagementType)" />
+            </div>
+
+            @if (profileModel.ManagementType == "หัวหน้าระดับ" || profileModel.ManagementType == "ครูประจำชั้น")
+            {
+                <div class="form-group">
+                    <label>ระดับชั้น:</label>
+                    <InputSelect @bind-Value="profileModel.LevelId" class="form-control" @onchange="OnLevelChanged">
+                        <option value="">-- เลือกระดับชั้น --</option>
+                        @foreach (var level in levels)
+                        {
+                            <option value="@level.LevelId">@level.Name</option>
+                        }
+                    </InputSelect>
+                    <ValidationMessage For="@(() => profileModel.LevelId)" />
+                </div>
+            }
+
+            @if (profileModel.ManagementType == "ครูประจำชั้น")
+            {
+                <div class="form-group">
+                    <label>ห้องเรียน:</label>
+                    <InputSelect @bind-Value="profileModel.RoomId" class="form-control">
+                        <option value="">-- เลือกห้องเรียน --</option>
+                        @foreach (var room in rooms)
+                        {
+                            <option value="@room.Id">@room.Name</option>
+                        }
+                    </InputSelect>
+                    <ValidationMessage For="@(() => profileModel.RoomId)" />
+                </div>
+            }
+        }
+
+        @if (profileModel.UserGroup == "user")
+        {
+            <div class="form-group">
+                <label>ประเภทผู้ใช้:</label>
+                <InputSelect @bind-Value="selectedUserType" class="form-control" @onchange="OnUserTypeChanged">
+                    <option value="">-- เลือกประเภท --</option>
+                    <option value="student">นักเรียน</option>
+                    <option value="teacher">ครูประจำชั้น</option>
+                </InputSelect>
+            </div>
+            <div class="form-group">
+                <label>ระดับชั้น:</label>
+                <InputSelect @bind-Value="profileModel.LevelId" class="form-control" @onchange="OnLevelChanged">
+                    <option value="">-- เลือกระดับชั้น --</option>
+                    @foreach (var level in levels)
+                    {
+                        <option value="@level.LevelId">@level.Name</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="@(() => profileModel.LevelId)" />
+            </div>
+            @if (selectedUserType == "student")
+            {
+                <div class="form-group">
+                    <label>รหัสนักเรียน:</label>
+                    <InputText @bind-Value="profileModel.StudentCode" class="form-control" />
+                    <ValidationMessage For="@(() => profileModel.StudentCode)" />
+                </div>
+            }
+            else if (selectedUserType == "teacher")
+            {
+                @if (!string.IsNullOrEmpty(profileModel.LevelId))
+                {
+                    <div class="form-group">
+                        <label>ห้องเรียน:</label>
+                        <InputSelect @bind-Value="profileModel.RoomId" class="form-control">
+                            <option value="">-- เลือกห้องเรียน --</option>
+                            @foreach (var room in rooms)
+                            {
+                                <option value="@room.Id">@room.Name</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="@(() => profileModel.RoomId)" />
+                    </div>
+                }
+            }
+        }
+
+        <button type="submit" class="btn btn-primary mt-3">บันทึก</button>
+    </EditForm>
+}
+
+@code {
+    private UpdateProfileDto? profileModel;
+    private string errorMessage = string.Empty;
+    private List<SystemSettingDto> schools = new();
+    private List<LevelDto> levels = new();
+    private List<RoomDto> rooms = new();
+    private string selectedUserType = string.Empty;
+    private string? profileImageUrl;
+
+    // ** เปลี่ยนมาใช้ IHttpClientFactory แทน HttpClient
+    @inject IHttpClientFactory HttpClientFactory
+
+    @inject AuthenticationStateProvider AuthStateProvider
+
+    protected override async Task OnInitializedAsync()
+    {
+        // โหลดข้อมูลทั้งหมดที่จำเป็นสำหรับการแสดงผล
+        try
+        {
+            schools = await LookupService.GetSchoolsAsync();
+            levels = await LookupService.GetLevelsAsync();
+            for (int i = 1; i <= 20; i++)
+            {
+                rooms.Add(new RoomDto { Id = i, Name = $"ห้อง {i}" });
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading lookup data: {ex.Message}";
+        }
+
+        // ดึงข้อมูลโปรไฟล์ของผู้ใช้ปัจจุบัน
+        try
+        {
+            var client = HttpClientFactory.CreateClient("Api");
+            var currentProfile = await client.GetFromJsonAsync<ProfileDto>("api/Profile");
+            if (currentProfile != null)
+            {
+                profileModel = new UpdateProfileDto
+                {
+                    //Username = currentProfile.Username,
+                    Email = currentProfile.Email,
+                    Prefix = currentProfile.Prefix,
+                    FirstName = currentProfile.FirstName,
+                    LastName = currentProfile.LastName,
+                    Tel = currentProfile.Tel,
+                    SchoolCode = currentProfile.SchoolCode,
+                    UserGroup = currentProfile.UserGroup,
+                    ManagementType = currentProfile.ManagementType,
+                    LevelId = currentProfile.LevelId?.Trim(),
+                    RoomId = currentProfile.RoomId,
+                    StudentCode = currentProfile.StudentCode,
+                };
+                if (!string.IsNullOrEmpty(currentProfile.ProfileImageUrl))
+                {
+                    profileImageUrl = currentProfile.ProfileImageUrl;
+                }
+
+                // ตั้งค่า selectedUserType ตามข้อมูลที่โหลดมา
+                if (currentProfile.UserGroup == "user")
+                {
+                    selectedUserType = !string.IsNullOrEmpty(currentProfile.StudentCode) ? "student" : "teacher";
+                }
+            }
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            // หาก Token หมดอายุหรือไม่มีสิทธิ์ ให้ล็อกเอาท์และนำทางไปหน้าล็อกอิน
+            var customAuthStateProvider = AuthStateProvider as CustomAuthenticationStateProvider;
+            if (customAuthStateProvider != null)
+            {
+                await customAuthStateProvider.MarkUserAsLoggedOut();
+                Navigation.NavigateTo("/login", true);
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading profile: {ex.Message}";
+        }
+    }
+
+    private async Task OnManagementTypeChanged(ChangeEventArgs e)
+    {
+        profileModel.ManagementType = e.Value?.ToString();
+        if (profileModel.ManagementType != "หัวหน้าระดับ" && profileModel.ManagementType != "ครูประจำชั้น")
+        {
+            profileModel.LevelId = null;
+            profileModel.RoomId = null;
+        }
+    }
+
+    private async Task OnLevelChanged(ChangeEventArgs e)
+    {
+        profileModel.LevelId = e.Value?.ToString();
+        profileModel.RoomId = null;
+    }
+
+    private async Task OnUserTypeChanged(ChangeEventArgs e)
+    {
+        selectedUserType = e.Value?.ToString() ?? string.Empty;
+        if (selectedUserType == "teacher")
+        {
+            profileModel.StudentCode = null;
+        }
+        else if (selectedUserType == "student")
+        {
+            profileModel.RoomId = null;
+        }
+    }
+
+    private async Task OnFileInputChange(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            var file = e.File;
+            if (file != null)
+            {
+                if (file.Size > 5 * 1024 * 1024) // 5 MB
+                {
+                    errorMessage = "ขนาดไฟล์ต้องไม่เกิน 5 MB";
+                    return;
+                }
+                if (!file.ContentType.Contains("image"))
+                {
+                    errorMessage = "กรุณาเลือกไฟล์รูปภาพเท่านั้น";
+                    return;
+                }
+
+
+                var buffer = new byte[file.Size];
+                await file.OpenReadStream().ReadAsync(buffer);
+                var base64String = Convert.ToBase64String(buffer);
+
+                var uploadDto = new ProfileImageDto { Base64Image = base64String };
+                var client = HttpClientFactory.CreateClient("Api");
+                var response = await client.PostAsJsonAsync("api/Profile/upload-image", uploadDto);
+
+                if (response.IsSuccessStatusCode)
+                {
+                    var result = await response.Content.ReadFromJsonAsync<dynamic>();
+                    if (result != null && result.imageUrl != null)
+                    {
+                        profileImageUrl = result.imageUrl;
+                        if (profileModel != null)
+                        {
+                            profileModel.ProfileImageUrl = profileImageUrl;
+                        }
+                        errorMessage = string.Empty;
+                    }
+                }
+                else
+                {
+                    errorMessage = "เกิดข้อผิดพลาดในการอัปโหลดรูปภาพ";
+                }
+            }
+            else
+            {
+                Console.WriteLine("User cancelled file selection.");
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"เกิดข้อผิดพลาด: {ex.Message}";
+            Console.WriteLine($"Error uploading image: {ex.Message}");
+        }
+    }
+
+    private async Task HandleUpdate()
+    {
+        if (profileModel == null) return;
+
+        try
+        {
+            var client = HttpClientFactory.CreateClient("Api");
+            var response = await client.PutAsJsonAsync("api/Profile/update", profileModel);
+            if (response.IsSuccessStatusCode)
+            {
+                Navigation.NavigateTo("/profile");
+            }
+            else
+            {
+                errorMessage = "การแก้ไขล้มเหลว กรุณาลองใหม่อีกครั้ง";
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"An error occurred: {ex.Message}";
+        }
+    }
+}

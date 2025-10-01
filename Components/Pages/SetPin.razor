@@ -1,0 +1,101 @@
+@page "/set-pin"
+@using Microsoft.AspNetCore.Authorization
+@using MyBlazorApp.Models
+@using MyBlazorApp.Services
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject IMyLocalStorageService localStorage
+@attribute [Authorize]
+
+<h3>ตั้งค่า PIN</h3>
+<p>ตั้งค่า PIN เพื่อให้เข้าสู่ระบบได้ง่ายขึ้นในครั้งต่อไป</p>
+
+<div class="pin-container">
+    <div class="pin-display">@displayPin</div>
+    <div class="keypad">
+        <button @onclick='() => AppendDigit("1")'>1</button>
+        <button @onclick='() => AppendDigit("2")'>2</button>
+        <button @onclick='() => AppendDigit("3")'>3</button>
+        <button @onclick='() => AppendDigit("4")'>4</button>
+        <button @onclick='() => AppendDigit("5")'>5</button>
+        <button @onclick='() => AppendDigit("6")'>6</button>
+        <button @onclick='() => AppendDigit("7")'>7</button>
+        <button @onclick='() => AppendDigit("8")'>8</button>
+        <button @onclick='() => AppendDigit("9")'>9</button>
+        <button @onclick="ClearPin" class="action-btn clear-btn">
+            <i class="fas fa-redo"></i>
+        </button>
+        <button @onclick='() => AppendDigit("0")'>0</button>
+        <button @onclick="Backspace" class="action-btn backspace-btn">
+            <i class="fas fa-backspace"></i>
+        </button>
+    </div>
+</div>
+
+<EditForm Model="@setPinModel" OnValidSubmit="HandleSetPin">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+    <button type="submit" class="btn btn-primary mt-3">บันทึก PIN</button>
+</EditForm>
+
+@code {
+    private SetPinDto setPinModel = new();
+    private string errorMessage = string.Empty;
+    private string successMessage = string.Empty;
+    private string displayPin = string.Empty;
+
+    private void AppendDigit(string digit)
+    {
+        if (displayPin.Length < 6) // กำหนดจำนวนตัวอักษรสูงสุด
+        {
+            displayPin += digit;
+            setPinModel.Pin = displayPin;
+        }
+    }
+
+    private void Backspace()
+    {
+        if (displayPin.Length > 0)
+        {
+            displayPin = displayPin.Substring(0, displayPin.Length - 1);
+            setPinModel.Pin = displayPin;
+        }
+    }
+
+    private void ClearPin()
+    {
+        displayPin = string.Empty;
+        setPinModel.Pin = string.Empty;
+    }
+    private async Task HandleSetPin()
+    {
+        try
+        {
+            if (setPinModel.Pin?.Length != 6)
+            {
+                errorMessage = "PIN ต้องมี 6 หลัก";
+                return;
+            }
+            var response = await Http.PostAsJsonAsync("api/Auth/set-pin", setPinModel);
+            var authResponse = await response.Content.ReadFromJsonAsync<AuthResponse>();
+
+            if (response.IsSuccessStatusCode)
+            {
+                await localStorage.SetItemAsync("hasPinSet", true);
+                successMessage = authResponse?.Message ?? "ตั้งค่า PIN สำเร็จ!";
+                errorMessage = string.Empty;
+                Navigation.NavigateTo("/", forceLoad: true);
+            }
+            else
+            {
+                errorMessage = authResponse?.Message ?? "ตั้งค่า PIN ไม่สำเร็จ";
+                successMessage = string.Empty;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"เกิดข้อผิดพลาด: {ex.Message}";
+            successMessage = string.Empty;
+        }
+    }
+}
